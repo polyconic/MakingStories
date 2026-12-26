@@ -17,7 +17,11 @@ enum Tracker {
     /// Follows the most prominent subject through `range` and returns crop offsets over time.
     /// Tries faces, then people, then whatever Vision finds salient, so it degrades to
     /// "follow the interesting thing" on footage with nobody in it.
-    static func track(source: URL, range: CMTimeRange,
+    ///
+    /// Given `near` (normalized, top-left origin), it follows whoever is closest to that point
+    /// instead of whoever is biggest, and keeps to the same subject from sample to sample. That's
+    /// what lets two frames on one clip follow two different people.
+    static func track(source: URL, range: CMTimeRange, near: CGPoint? = nil,
                       progress: @Sendable @escaping (Double) -> Void) async throws -> [TrackPoint] {
         let asset = AVURLAsset(url: source)
         guard let videoTrack = try await asset.loadTracks(withMediaType: .video).first else {
@@ -41,13 +45,23 @@ enum Tracker {
         let span = max(range.duration.seconds, 0.001)
         var raw: [TrackPoint] = []
         var nextSample = start
+        // Vision's origin is bottom-left.
+        var last = near.map { CGPoint(x: $0.x, y: 1 - $0.y) }
 
         while let buffer = output.copyNextSampleBuffer() {
             let time = CMSampleBufferGetPresentationTimeStamp(buffer).seconds
             guard time >= nextSample, let pixels = CMSampleBufferGetImageBuffer(buffer) else { continue }
             nextSample = time + 1 / sampleRate
 
-            if let center = subject(in: pixels, orientation: orientation) {
+            // Someone can only move so far between samples, so the reach grows a little with the
+            // gap since they were last seen — but not far. When they're hidden or gone, holding
+            // where they were beats grabbing whoever wanders past, who is usually the person the
+            // other frame is on. The first lock is looser: the frame's center is only roughly
+            // where they are.
+            let gap = raw.last.map { time - $0.time } ?? 0
+            let reach = raw.isEmpty ? 0.35 : min(0.08 + 0.1 * gap, 0.15)
+            if let center = subject(in: pixels, orientation: orientation, near: last, reach: reach) {
+                if near != nil { last = center }
                 // Vision is normalized with a bottom-left origin; everything here is top-left.
                 raw.append(TrackPoint(time: time, subject: CGPoint(x: center.x, y: 1 - center.y)))
             }
@@ -61,27 +75,39 @@ enum Tracker {
         return smooth(raw)
     }
 
-    private static func subject(in pixels: CVPixelBuffer,
-                                orientation: CGImagePropertyOrientation) -> CGPoint? {
+    private static func subject(in pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation,
+                                near: CGPoint?, reach: CGFloat) -> CGPoint? {
+        // A detection further than `reach` from the subject is someone else, not the subject moving.
+        func pick(_ boxes: [CGRect]) -> CGRect? {
+            guard let near else { return largest(boxes) }
+            return boxes
+                .map { ($0, hypot($0.midX - near.x, $0.midY - near.y)) }
+                .filter { $0.1 < reach }
+                .min { $0.1 < $1.1 }?.0
+        }
+
         let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: orientation)
 
         let faces = VNDetectFaceRectanglesRequest()
         if (try? handler.perform([faces])) != nil,
-           let box = largest((faces.results ?? []).map(\.boundingBox)) {
+           let box = pick((faces.results ?? []).map(\.boundingBox)) {
             return CGPoint(x: box.midX, y: box.midY)
         }
 
         let people = VNDetectHumanRectanglesRequest()
         people.upperBodyOnly = false
         if (try? handler.perform([people])) != nil,
-           let box = largest((people.results ?? []).map(\.boundingBox)) {
+           let box = pick((people.results ?? []).map(\.boundingBox)) {
             return CGPoint(x: box.midX, y: box.midY)
         }
 
+        // Saliency draws one box around everything interesting, which can't tell two people
+        // apart — following it would walk a frame off its person and onto the other one.
+        guard near == nil else { return nil }
         let saliency = VNGenerateAttentionBasedSaliencyImageRequest()
         if (try? handler.perform([saliency])) != nil,
            let observation = saliency.results?.first,
-           let box = largest((observation.salientObjects ?? []).map(\.boundingBox)) {
+           let box = pick((observation.salientObjects ?? []).map(\.boundingBox)) {
             return CGPoint(x: box.midX, y: box.midY)
         }
         return nil

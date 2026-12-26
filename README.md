@@ -40,6 +40,14 @@ playhead where you want it, frame the shot, press `K`. Move the playhead, drag t
 keyframes again automatically. Diamonds appear on the timeline — click to jump to one,
 double-click to remove it. **Clear Pan** drops back to a fixed frame.
 
+**Two frames at once**, for when there's someone on each side of the shot and both need a story.
+**Add Frame** puts a second frame on the opposite side; each clip can hold up to four, lettered
+and colored on the video. Click a frame or its letter to work on it. Zoom, keyframes and
+**Track** act on the one selected, and with more than one frame, Track follows whoever is
+nearest that frame instead of whoever is biggest, so A and B stay on their own people. Each frame
+exports as its own run of stories: `_A_01`, `_A_02` and `_B_01`, `_B_02`. Captions and letterbox
+are shared.
+
 **Letterbox and captions**, for the Reels and TikTok format with text above and below the
 footage. Pick a band — **4:5**, **1:1**, **16:9** — or set the top and bottom bars separately. The
 footage is cropped to fit the band, so a 1:1 band means a square crop, and the frame you drag on

@@ -115,9 +115,10 @@ struct TransportBar: View {
 
     private var framingState: String {
         let clip = model.currentSegment
-        if clip.isTracked { return "following subject" }
-        if clip.panIsManual { return "\(clip.pan.count) keyframe\(clip.pan.count == 1 ? "" : "s")" }
-        return "fixed frame"
+        let prefix = clip.frames.count > 1 ? "frame \(Segment.letter(clip.active)) · " : ""
+        if clip.isTracked { return prefix + "following subject" }
+        if clip.panIsManual { return prefix + "\(clip.pan.count) keyframe\(clip.pan.count == 1 ? "" : "s")" }
+        return prefix + "fixed frame"
     }
 
     private func time(_ t: Double) -> String {
@@ -132,6 +133,8 @@ struct FramingBar: View {
     var body: some View {
         HStack(spacing: 12) {
             ZoomControl()
+            Divider().frame(height: 16)
+            FramePicker()
 
             Spacer()
 
@@ -153,6 +156,41 @@ struct FramingBar: View {
                 Button("Apply to All") { model.applyFramingToAll() }
                     .help("Give every clip this clip's framing and zoom")
             }
+        }
+    }
+}
+
+/// Extra frames on one clip, each its own story. Click a letter (or its box on the video) to
+/// edit that frame; zoom, keyframes and Track all act on the one selected.
+struct FramePicker: View {
+    @EnvironmentObject var model: EditorModel
+
+    var body: some View {
+        let clip = model.currentSegment
+        HStack(spacing: 4) {
+            if clip.frames.count > 1 {
+                ForEach(clip.frames.indices, id: \.self) { k in
+                    let editing = k == clip.active
+                    Button { model.selectFrame(k) } label: {
+                        Text(Segment.letter(k))
+                            .font(.caption.bold())
+                            .frame(width: 16)
+                            .foregroundStyle(editing ? Color.black : Segment.color(k))
+                    }
+                    .buttonStyle(.borderless)
+                    .padding(.vertical, 2)
+                    .padding(.horizontal, 3)
+                    .background(editing ? Segment.color(k) : Color.clear, in: RoundedRectangle(cornerRadius: 4))
+                    .help("Edit frame \(Segment.letter(k))")
+                }
+                Button { model.removeFrame() } label: { Image(systemName: "minus") }
+                    .help("Remove frame \(Segment.letter(clip.active)) from this clip")
+            }
+            Button { model.addFrame() } label: {
+                Label(clip.frames.count > 1 ? "" : "Add Frame", systemImage: "plus.rectangle.on.rectangle")
+            }
+            .disabled(clip.frames.count >= Segment.maxFrames)
+            .help("Cut a second story out of this clip, for someone elsewhere in the shot")
         }
     }
 }
@@ -214,7 +252,7 @@ struct FooterBar: View {
                 .help("Clips are named after this")
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("\(model.exportBase)_01.mp4 → Desktop")
+                Text("\(model.exportBase)\(model.exportLettered ? "_A" : "")_01.mp4 → Desktop")
                     .font(.caption.bold())
                     .lineLimit(1)
                 Text(detail)
@@ -233,12 +271,13 @@ struct FooterBar: View {
                 Button("Only This") { model.includeOnlyCurrent() }
                     .help("Export just the clip under the playhead")
                 Button("Open Another…") { model.choose() }
-                Button("Export \(model.includedCount) Clip\(model.includedCount == 1 ? "" : "s")") {
+                let count = model.exportJobs.count
+                Button("Export \(count) Clip\(count == 1 ? "" : "s")") {
                     model.exportAll()
                 }
                 .keyboardShortcut("e", modifiers: .command)
                 .buttonStyle(.borderedProminent)
-                .disabled(model.includedCount == 0)
+                .disabled(count == 0)
             }
         }
     }

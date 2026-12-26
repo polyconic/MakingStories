@@ -106,11 +106,30 @@ cancels the lag a causal filter alone would leave behind the subject.
 Export ramps the transform between detections. A tracked clip with nothing to pan into — a 9:16
 source at 100% zoom has no slack — correctly does nothing; zoom in first.
 
+## Several frames per clip
+
+`Segment.frames` holds one `Framing` (offset, zoom, pan) per story cut from the clip, and
+`selected` says which one is being edited. `Segment.offset`, `zoom`, `pan` and `panIsManual`
+forward to the selected frame, so every edit path, from drag to keyframe to zoom, acts on it
+unchanged, and a one-frame clip behaves exactly as before frames existed. Code that has to see
+*all* frames (the preview's boxes, export, Apply to All) goes through `frames` directly.
+
+Export names stay `<name>_01` while every clip has one frame. Once any has more, each letter is
+its own series (`<name>_A_01`, `<name>_B_01`), numbered over the clips that have that letter.
+
+With several frames, Track passes the selected frame's center as `near`, and `Tracker` follows
+the detection closest to it rather than the largest. It then keeps to that subject with a reach
+that grows only slightly across gaps, and it skips saliency, which draws one box around everyone.
+That was measured, not assumed. On two faces composited into a test clip, a hinted run followed
+each face to within 0.02 of truth. When the hinted face was occluded, the run held position instead
+of jumping to the other face, which it *did* do with the reach at 0.3. The frame's center is
+only roughly where the face is, so the first lock allows 0.35.
+
 Headless, which is how the crop math gets tested:
 
 ```
 MakingStories.app/Contents/MacOS/MakingStories --export <in> <out> <startSec> <endSec> <offsetX> <offsetY> [zoom]
-MakingStories.app/Contents/MacOS/MakingStories --track-export <in> <out> <startSec> <endSec>
+MakingStories.app/Contents/MacOS/MakingStories --track-export <in> <out> <startSec> <endSec> [nearX nearY]
 MakingStories.app/Contents/MacOS/MakingStories --pan-export <in> <out> <startSec> <endSec> <x0> <x1>
 MakingStories.app/Contents/MacOS/MakingStories --story-export <in> <out> <startSec> <endSec> <topBar> <bottomBar> [top] [bottom]
 ```

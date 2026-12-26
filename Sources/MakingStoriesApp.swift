@@ -59,7 +59,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             trackHeadless(source: URL(fileURLWithPath: args[i + 1]),
                           output: URL(fileURLWithPath: args[i + 2]),
                           start: Double(args[i + 3]) ?? 0,
-                          end: Double(args[i + 4]) ?? 0)
+                          end: Double(args[i + 4]) ?? 0,
+                          near: args.count > i + 6
+                              ? CGPoint(x: Double(args[i + 5]) ?? 0.5, y: Double(args[i + 6]) ?? 0.5) : nil)
             return
         }
         if let i = args.firstIndex(of: "--pan-export"), args.count > i + 6 {
@@ -125,15 +127,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// `MakingStories --track-export <in> <out> <start> <end>` — track the subject, then export.
-    private func trackHeadless(source: URL, output: URL, start: Double, end: Double) {
+    /// `MakingStories --track-export <in> <out> <start> <end> [nearX nearY]` — track the subject,
+    /// or the one nearest a point as a second frame does, then export.
+    private func trackHeadless(source: URL, output: URL, start: Double, end: Double, near: CGPoint?) {
         Task {
             do {
                 let range = CMTimeRange(start: CMTime(seconds: start, preferredTimescale: 600),
                                         end: CMTime(seconds: end, preferredTimescale: 600))
-                let points = try await Tracker.track(source: source, range: range) { _ in }
+                let points = try await Tracker.track(source: source, range: range, near: near) { _ in }
                 print("tracked \(points.count) points")
-                for p in points.prefix(4) {
+                for p in points.enumerated().filter({ $0.offset % 8 == 0 }).map(\.element) {
                     print(String(format: "  t=%.2f subject=(%.3f, %.3f)", p.time, p.subject.x, p.subject.y))
                 }
                 try await Exporter.export(source: source, range: range,
